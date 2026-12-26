@@ -15,3 +15,15 @@ test("returns the model's answer", async () => {
   // Assert
   expect(answer).toBe("hello");
 });
+
+
+test("runs the command the model asks for", async () => {
+  const ran: string[] = [];
+
+  await runAgent("container", "list the files", {
+    client: { messages: { create: async () => ({ content: [{ type: "tool_use", id: "t1", name: "bash", input: { command: "ls" } }] }) } } as any,
+    exec: async (_, cmd) => (ran.push(cmd), "exit code: 0"),
+  });
+
+  expect(ran).toEqual(["ls"]);
+});

@@ -119,6 +119,14 @@ export async function runAgent(container: string, task: string, options: AgentOp
   }
  )
 
+ const exec=options.exec ?? execInContainer;
+
+ for(const block of res.content){
+  if(block.type==="tool_use"){
+    await runTool(exec,container,block.name,block.input);
+  }
+ }
+
   return res.content                               // 4. a reply is a list of blocks
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)                            // 5. keep only the text
