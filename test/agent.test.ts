@@ -57,3 +57,47 @@ test("sends the command's output back and asks again", async () => {
     content: [{ type: "tool_result", tool_use_id: "t1", content: "a.txt" }],
   });
 });
+
+
+test("stops after the step limit",async ()=>{
+
+  let calls=0;
+
+  const client={
+
+    messages:{
+      create:async ()=>{
+        calls++;
+        if(calls>10){
+          throw new Error("the agent never stop")
+        }
+
+        return{
+
+          stop_reason:"tool_use",
+          content:[
+            {
+              type:"tool_use",
+              id:"t1",
+              name:"bash",
+              input:{
+                command:"ls"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+
+
+  const answer = await runAgent("container", "loop forever", {
+    client: client as any,
+    exec: async () => "a.txt",
+    maxSteps: 3,
+  });
+
+    expect(answer).toBe("stopped: step limit reached");
+  expect(calls).toBe(3);
+
+})

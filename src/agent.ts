@@ -101,36 +101,7 @@ export type AgentOptions = {
   log?: (line: string) => void;
 };
 
-export async function runAgent(
-  container: string,
-  task: string,
-  options: AgentOptions = {},
-): Promise<string> {
-  const model = options.client ?? client;
-  const exec = options.exec ?? execInContainer;
-  const history: Anthropic.MessageParam[] = [{ role: "user", content: task }];
 
-  while (true) {
-    const response = await model.messages.create({
-      model: MODEL,
-      max_tokens: 2048,
-      system: SYSTEM,
-      tools,
-      messages: history,
-    });
-
-    const toolResults = await executeToolBlocks(response.content, exec, container);
-
-    if (response.stop_reason !== "tool_use") {
-      return extractText(response.content);
-    }
-
-    history.push(
-      { role: "assistant", content: response.content },
-      { role: "user", content: toolResults },
-    );
-  }
-}
 
 async function executeToolBlocks(
   content: Anthropic.ContentBlock[],
@@ -169,7 +140,7 @@ export async function runAgent(
   const exec = options.exec ?? execInContainer;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: task }]; // the memory
 
-  while (true) {
+  for(let step=1;step<=(options.maxSteps??20);step++) {
     const res = await model.messages.create({
       model: MODEL,
       max_tokens: 2048,
@@ -196,4 +167,6 @@ export async function runAgent(
     messages.push({ role: "assistant", content: res.content }); // what the model asked
     messages.push({ role: "user", content: results });          // what happened
   }
+
+  return "stopped: step limit reached";
 }
