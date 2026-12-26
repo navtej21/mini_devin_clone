@@ -27,3 +27,33 @@ test("runs the command the model asks for", async () => {
 
   expect(ran).toEqual(["ls"]);
 });
+
+test("sends the command's output back and asks again", async () => {
+  // Arrange: first reply asks for a command, second reply is the final answer
+  const replies = [
+    { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "bash", input: { command: "ls" } }] },
+    { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
+  ];
+  const requests: any[] = [];
+  const client = {
+    messages: {
+      create: async (params: any) => {
+        requests.push(structuredClone(params)); // keep a snapshot of what was sent
+        return replies.shift();
+      },
+    },
+  };
+
+  // Act
+  const answer = await runAgent("container", "list the files", {
+    client: client as any,
+    exec: async () => "a.txt",
+  });
+
+  // Assert
+  expect(answer).toBe("done");
+  expect(requests[1].messages[2]).toEqual({
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: "t1", content: "a.txt" }],
+  });
+});

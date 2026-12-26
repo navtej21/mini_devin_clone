@@ -101,34 +101,99 @@ export type AgentOptions = {
   log?: (line: string) => void;
 };
 
-export async function runAgent(container: string, task: string, options: AgentOptions = {}): Promise<string> {
-  const model = options.client ?? client;          // 1. fake in tests, real otherwise
+export async function runAgent(
+  container: string,
+  task: string,
+  options: AgentOptions = {},
+): Promise<string> {
+  const model = options.client ?? client;
+  const exec = options.exec ?? execInContainer;
+  const history: Anthropic.MessageParam[] = [{ role: "user", content: task }];
 
- const res=await model.messages.create(
-  {
-    model:MODEL,
-    system:SYSTEM,
-    max_tokens:2048,
-    tools,
-    messages:[
-      {
-        role:"user",
-        content:task
-      }
-    ]
+  while (true) {
+    const response = await model.messages.create({
+      model: MODEL,
+      max_tokens: 2048,
+      system: SYSTEM,
+      tools,
+      messages: history,
+    });
+
+    const toolResults = await executeToolBlocks(response.content, exec, container);
+
+    if (response.stop_reason !== "tool_use") {
+      return extractText(response.content);
+    }
+
+    history.push(
+      { role: "assistant", content: response.content },
+      { role: "user", content: toolResults },
+    );
   }
- )
+}
 
- const exec=options.exec ?? execInContainer;
+async function executeToolBlocks(
+  content: Anthropic.ContentBlock[],
+  exec: AgentOptions["exec"] = execInContainer,
+  container: string,
+): Promise<Anthropic.ToolResultBlockParam[]> {
+  const results: Anthropic.ToolResultBlockParam[] = [];
 
- for(const block of res.content){
-  if(block.type==="tool_use"){
-    await runTool(exec,container,block.name,block.input);
+  for (const block of content) {
+    if (block.type !== "tool_use") continue;
+
+    const output = await runTool(exec, container, block.name, block.input);
+    results.push({
+      type: "tool_result",
+      tool_use_id: block.id,
+      content: output,
+    });
   }
- }
 
-  return res.content                               // 4. a reply is a list of blocks
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)                            // 5. keep only the text
+  return results;
+}
+
+function extractText(content: Anthropic.ContentBlock[]): string {
+  return content
+    .filter((block): block is Anthropic.TextBlock => block.type === "text")
+    .map((block) => block.text)
     .join("\n");
+}
+
+export async function runAgent(
+  container: string,
+  task: string,
+  options: AgentOptions = {},
+): Promise<string> {
+  const model = options.client ?? client;
+  const exec = options.exec ?? execInContainer;
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: task }]; // the memory
+
+  while (true) {
+    const res = await model.messages.create({
+      model: MODEL,
+      max_tokens: 2048,
+      system: SYSTEM,
+      tools,
+      messages,
+    });
+
+    const results: Anthropic.ToolResultBlockParam[] = [];
+    for (const block of res.content) {
+      if (block.type === "tool_use") {
+        const output = await runTool(exec, container, block.name, block.input);
+        results.push({ type: "tool_result", tool_use_id: block.id, content: output });
+      }
+    }
+
+    if (res.stop_reason !== "tool_use") {
+      return res.content
+        .filter((b): b is Anthropic.TextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("\n");
+    }
+
+    messages.push({ role: "assistant", content: res.content }); // what the model asked
+    messages.push({ role: "user", content: results });          // what happened
+  }
 }
