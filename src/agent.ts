@@ -28,56 +28,99 @@ const tools: Anthropic.Tool[] = [
   },
 ];
 
-async function runTool(container: string, name: string, input: any): Promise<string> {
-  if (name === "bash") return await execInContainer(container, String(input.command));
+async function runTool(exec: Exec, container: string, name: string, input: any): Promise<string> {
+  if (name === "bash") return await exec(container, String(input.command));
   return `error: unknown tool ${name}`;
 }
 
-export async function runAgent(
-  container: string,
-  task: string,
-  maxSteps = 20,
-): Promise<string> {
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: task }];
+// export async function runAgent(
+//   container: string,
+//   task: string,
+//   maxSteps = 20,
+// ): Promise<string> {
+//   const messages: Anthropic.MessageParam[] = [{ role: "user", content: task }];
 
-  for (let step = 1; step <= maxSteps; step++) {
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 2048,
-      system: SYSTEM,
-      tools,
-      messages,
-    });
+//   for (let step = 1; step <= maxSteps; step++) {
+//     const res = await client.messages.create({
+//       model: MODEL,
+//       max_tokens: 2048,
+//       system: SYSTEM,
+//       tools,
+//       messages,
+//     });
 
-    // Finished: the model answered in words
-    if (res.stop_reason !== "tool_use") {
-      return res.content
-        .filter((b): b is Anthropic.TextBlock => b.type === "text")
-        .map((b) => b.text)
-        .join("\n");
-    }
+//     // Finished: the model answered in words
+//     if (res.stop_reason !== "tool_use") {
+//       return res.content
+//         .filter((b): b is Anthropic.TextBlock => b.type === "text")
+//         .map((b) => b.text)
+//         .join("\n");
+//     }
 
-    messages.push({ role: "assistant", content: res.content });
+//     messages.push({ role: "assistant", content: res.content });
 
-    const results: Anthropic.ToolResultBlockParam[] = [];
-    for (const block of res.content) {
-      if (block.type !== "tool_use") continue;
-      const cmd = (block.input as any).command;
-      console.log(`[step ${step}] $ ${cmd}`);
-      try {
-        const output = await runTool(container, block.name, block.input);
-        results.push({ type: "tool_result", tool_use_id: block.id, content: output });
-      } catch (e) {
-        results.push({
-          type: "tool_result",
-          tool_use_id: block.id,
-          content: `error: ${(e as Error).message}`,
-          is_error: true,
-        });
+//     const results: Anthropic.ToolResultBlockParam[] = [];
+//     for (const block of res.content) {
+//       if (block.type !== "tool_use") continue;
+//       const cmd = (block.input as any).command;
+//       console.log(`[step ${step}] $ ${cmd}`);
+//       try {
+//         const output = await runTool(container, block.name, block.input);
+//         results.push({ type: "tool_result", tool_use_id: block.id, content: output });
+//       } catch (e) {
+//         results.push({
+//           type: "tool_result",
+//           tool_use_id: block.id,
+//           content: `error: ${(e as Error).message}`,
+//           is_error: true,
+//         });
+//       }
+//     }
+//     messages.push({ role: "user", content: results });
+//   }
+
+//   return "stopped: step limit reached";
+// }
+
+type Exec = (container: string, command: string) => Promise<string>;
+
+const MAX_TOKENS_CEILING = 16_000;
+
+// The only parts of the SDK client the loop uses, so a test can pass a fake one.
+type ModelClient = {
+  messages: {
+    create(params: Anthropic.MessageCreateParamsNonStreaming): PromiseLike<Anthropic.Message>;
+  };
+};
+
+export type AgentOptions = {
+  maxSteps?: number;
+  maxTokens?: number;
+  client?: ModelClient;
+  exec?: Exec;
+  log?: (line: string) => void;
+};
+
+export async function runAgent(container: string, task: string, options: AgentOptions = {}): Promise<string> {
+  const model = options.client ?? client;          // 1. fake in tests, real otherwise
+
+ const res=await model.messages.create(
+  {
+    model:MODEL,
+    system:SYSTEM,
+    max_tokens:2048,
+    tools,
+    messages:[
+      {
+        role:"user",
+        content:task
       }
-    }
-    messages.push({ role: "user", content: results });
+    ]
   }
+ )
 
-  return "stopped: step limit reached";
+  return res.content                               // 4. a reply is a list of blocks
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => b.text)                            // 5. keep only the text
+    .join("\n");
 }
