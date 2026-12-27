@@ -226,3 +226,23 @@ test("logs how big the context is at each step", async () => {
   // Assert: 10 + 200 + 3000 = 3210
   expect(lines).toContain("[step 1] context: 3210 tokens, output: 5");
 });
+
+test("logs each command before running it", async () => {
+  // Arrange: one command, then the final answer
+  const replies = [
+    { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "bash", input: { command: "ls" } }] },
+    { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
+  ];
+  const client = { messages: { create: async () => replies.shift() } };
+  const lines: string[] = [];
+
+  // Act
+  await runAgent("container", "list the files", {
+    client: client as any,
+    exec: async () => "a.txt",
+    log: (line) => lines.push(line),
+  });
+
+  // Assert
+  expect(lines).toContain("[step 1] $ ls");
+});

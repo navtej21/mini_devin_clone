@@ -173,6 +173,7 @@ export async function runAgent(
         for (const block of res.content) {
       if (block.type === "tool_use") {
         try {
+          log(`[step ${step}] $ ${(block.input as any).command}`);
           const output = await runTool(exec, container, block.name, block.input);
           results.push({ type: "tool_result", tool_use_id: block.id, content: output });
         } catch (e) {
