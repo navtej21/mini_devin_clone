@@ -125,3 +125,22 @@ test("retries a cut-off reply with more room", async () => {
   expect(answer).toBe("done");
   expect(limits).toEqual([2048, 4096]);
 });
+
+test("never runs a cut-off command", async () => {
+  // Arrange: the first reply is a half-written command
+  const replies = [
+    { stop_reason: "max_tokens", content: [{ type: "tool_use", id: "t1", name: "bash", input: { command: "rm -rf sr" } }] },
+    { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
+  ];
+  const client = { messages: { create: async () => replies.shift() } };
+  const ran: string[] = [];
+
+  // Act
+  await runAgent("container", "task", {
+    client: client as any,
+    exec: async (_, cmd) => (ran.push(cmd), "exit code: 0"),
+  });
+
+  // Assert: nothing was run
+  expect(ran).toEqual([]);
+});

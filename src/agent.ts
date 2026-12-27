@@ -151,6 +151,13 @@ export async function runAgent(
       messages,
     });
 
+    
+    if(res.stop_reason==="max_tokens"){
+      maxTokens=maxTokens*2;
+      continue;
+    }
+
+
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const block of res.content) {
       if (block.type === "tool_use") {
@@ -159,10 +166,6 @@ export async function runAgent(
       }
     }
 
-    if(res.stop_reason==="max_tokens"){
-      maxTokens=maxTokens*2;
-      continue;
-    }
 
     if (res.stop_reason !== "tool_use") {
       return res.content
