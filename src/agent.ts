@@ -138,6 +138,7 @@ export async function runAgent(
 ): Promise<string> {
   const model = options.client ?? client;
   const exec = options.exec ?? execInContainer;
+  const log=options.log ?? console.log;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: task }]; // the memory
 
   let maxTokens=2048;
@@ -152,6 +153,12 @@ export async function runAgent(
     });
 
 
+    const u = res.usage;
+    if (u) {
+      const context =
+        u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+      log(`[step ${step}] context: ${context} tokens, output: ${u.output_tokens}`);
+    }
     if(res.stop_reason==="max_tokens"){
       if(maxTokens>=MAX_TOKENS_CEILING){
         return "stopped: max_tokens";
@@ -162,10 +169,20 @@ export async function runAgent(
 
 
     const results: Anthropic.ToolResultBlockParam[] = [];
-    for (const block of res.content) {
+
+        for (const block of res.content) {
       if (block.type === "tool_use") {
-        const output = await runTool(exec, container, block.name, block.input);
-        results.push({ type: "tool_result", tool_use_id: block.id, content: output });
+        try {
+          const output = await runTool(exec, container, block.name, block.input);
+          results.push({ type: "tool_result", tool_use_id: block.id, content: output });
+        } catch (e) {
+          results.push({
+            type: "tool_result",
+            tool_use_id: block.id,
+            content: `error: ${(e as Error).message}`,
+            is_error: true,
+          });
+        }
       }
     }
 

@@ -164,3 +164,65 @@ test("gives up when the ceiling is still not enough", async () => {
   expect(answer).toBe("stopped: max_tokens");
   expect(limits).toEqual([2048, 4096, 8192, 16000]);
 });
+
+test("tells the model when a command fails to run", async () => {
+  // Arrange: the model asks for "ls", but the runner is broken
+  const replies = [
+    { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "bash", input: { command: "ls" } }] },
+    { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
+  ];
+  const requests: any[] = [];
+  const client = {
+    messages: {
+      create: async (params: any) => {
+        requests.push(structuredClone(params));
+        return replies.shift();
+      },
+    },
+  };
+
+  // Act
+  const answer = await runAgent("container", "list the files", {
+    client: client as any,
+    exec: async () => {
+      throw new Error("docker is down");
+    },
+  });
+
+  // Assert: no crash, and the model was told what went wrong
+  expect(answer).toBe("done");
+  expect(requests[1].messages[2].content[0]).toEqual({
+    type: "tool_result",
+    tool_use_id: "t1",
+    content: "error: docker is down",
+    is_error: true,
+  });
+});
+
+test("logs how big the context is at each step", async () => {
+  // Arrange: a fake reply that also reports token usage, like the real API
+  const client = {
+    messages: {
+      create: async () => ({
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: "done" }],
+        usage: {
+          input_tokens: 10,                  // sent at full price
+          output_tokens: 5,                  // written by the model
+          cache_creation_input_tokens: 200,  // saved to the cache
+          cache_read_input_tokens: 3000,     // reused from the cache
+        },
+      }),
+    },
+  };
+  const lines: string[] = [];
+
+  // Act: collect the log lines instead of printing them
+  await runAgent("container", "task", {
+    client: client as any,
+    log: (line) => lines.push(line),
+  });
+
+  // Assert: 10 + 200 + 3000 = 3210
+  expect(lines).toContain("[step 1] context: 3210 tokens, output: 5");
+});
