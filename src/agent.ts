@@ -151,9 +151,12 @@ export async function runAgent(
       messages,
     });
 
-    
+
     if(res.stop_reason==="max_tokens"){
-      maxTokens=maxTokens*2;
+      if(maxTokens>=MAX_TOKENS_CEILING){
+        return "stopped: max_tokens";
+      }
+      maxTokens=Math.min(maxTokens*2,MAX_TOKENS_CEILING);
       continue;
     }
 

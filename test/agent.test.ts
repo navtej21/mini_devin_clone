@@ -144,3 +144,23 @@ test("never runs a cut-off command", async () => {
   // Assert: nothing was run
   expect(ran).toEqual([]);
 });
+
+test("gives up when the ceiling is still not enough", async () => {
+  // Arrange: a fake model whose reply is ALWAYS cut off
+  const limits: number[] = [];
+  const client = {
+    messages: {
+      create: async (params: any) => {
+        limits.push(params.max_tokens);
+        return { stop_reason: "max_tokens", content: [{ type: "text", text: "..." }] };
+      },
+    },
+  };
+
+  // Act
+  const answer = await runAgent("container", "task", { client: client as any });
+
+  // Assert: it tried 4 sizes, then stopped and said why
+  expect(answer).toBe("stopped: max_tokens");
+  expect(limits).toEqual([2048, 4096, 8192, 16000]);
+});
