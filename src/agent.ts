@@ -140,10 +140,12 @@ export async function runAgent(
   const exec = options.exec ?? execInContainer;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: task }]; // the memory
 
+  let maxTokens=2048;
+
   for(let step=1;step<=(options.maxSteps??20);step++) {
     const res = await model.messages.create({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: maxTokens,
       system: SYSTEM,
       tools,
       messages,
@@ -157,12 +159,20 @@ export async function runAgent(
       }
     }
 
+    if(res.stop_reason==="max_tokens"){
+      maxTokens=maxTokens*2;
+      continue;
+    }
+
     if (res.stop_reason !== "tool_use") {
       return res.content
         .filter((b): b is Anthropic.TextBlock => b.type === "text")
         .map((b) => b.text)
         .join("\n");
     }
+
+    
+    
 
     messages.push({ role: "assistant", content: res.content }); // what the model asked
     messages.push({ role: "user", content: results });          // what happened

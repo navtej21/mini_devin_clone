@@ -100,4 +100,28 @@ test("stops after the step limit",async ()=>{
     expect(answer).toBe("stopped: step limit reached");
   expect(calls).toBe(3);
 
-})
+});
+
+test("retries a cut-off reply with more room", async () => {
+  // Arrange: the first reply is cut off, the second is complete
+  const replies = [
+    { stop_reason: "max_tokens", content: [{ type: "text", text: "I will now ed" }] },
+    { stop_reason: "end_turn", content: [{ type: "text", text: "done" }] },
+  ];
+  const limits: number[] = [];
+  const client = {
+    messages: {
+      create: async (params: any) => {
+        limits.push(params.max_tokens); // remember how much room each call asked for
+        return replies.shift();
+      },
+    },
+  };
+
+  // Act
+  const answer = await runAgent("container", "task", { client: client as any });
+
+  // Assert
+  expect(answer).toBe("done");
+  expect(limits).toEqual([2048, 4096]);
+});
